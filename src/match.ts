@@ -43,6 +43,13 @@ function compatible(expected: string[], actual: string[]): boolean {
 }
 
 function encodingFor(i: Intrinsic, ins: Instruction): string | undefined {
+  // AVX-512's K-register instructions use VEX, unlike its EVEX vector forms.
+  // APX adds separate EVEX KMOV forms; keep those distinct from AVX-512 KMOV.
+  const maskRegisterOp = /^K(?:(?:ADD|ANDN?|MOV|NOT|OR|ORTEST|SHIFTL|SHIFTR|TEST|XNOR|XOR)[BWDQ]|UNPCK(?:BW|WD|DQ))$/.test(ins.mnemonic.toUpperCase());
+  if (maskRegisterOp) {
+    if (/_APX$/.test(ins.xed) || i.cpuid.some(x => /^APX/.test(x))) return 'EVEX';
+    if (/_AVX512$/.test(ins.xed) || i.cpuid.some(x => /^AVX512/.test(x))) return 'VEX';
+  }
   if (/AVX512|AVX10/.test(ins.xed) || i.cpuid.some(x => /AVX512|AVX10/.test(x))) return 'EVEX';
   if (/^V[A-Z]/.test(ins.mnemonic) && i.cpuid.some(x => /^(AVX|FMA|F16C)/.test(x))) return 'VEX';
   if (i.cpuid.some(x => /^(SSE|MMX)/.test(x)) && !ins.mnemonic.startsWith('V')) return 'legacy';

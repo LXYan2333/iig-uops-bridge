@@ -74,6 +74,7 @@
 | `_mm512_maskz_cvtepi64_pd` | `VCVTQQ2PD_Z (ZMM, K, ZMM)`，与普通或合并掩码形式分开。 |
 | `_mm512_i64gather_pd` | `VGATHERQPD (ZMM, K, VSIB_ZMM)`；说明 Guide 的 `vm32z` 写法与其 XED/64 位索引信息的差异。 |
 | `_mm512_shrdi_epi64` | `VPSHRDQ (ZMM, ZMM, ZMM, I8)`；XML 缺少详情 URL 时，通过官方表格目录补全。 |
+| `_cvtu32_mask8` 等 K 寄存器操作 | `KMOVB (K, R32)` 虽属于 AVX-512，但使用 VEX 编码。掩码传送、逻辑、移位和测试与 EVEX 向量掩码及 APX KMOV 变体分开匹配。 |
 | AVX2 masked gather | 向量掩码寄存器属于普通操作数，不误当成 EVEX 的 K 掩码。 |
 | 多种 FMA 映射 | 分组列出可能指令，具体选择由编译器和上下文决定。 |
 | reduce、SVML 等 sequence | 明确提示指令序列；不把单条数据当作整体成本，不直接相加。 |

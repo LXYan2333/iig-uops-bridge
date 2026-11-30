@@ -70,6 +70,18 @@ dst[MAX:512] := 0
 	<header>immintrin.h</header>
 	<category>Convert</category>
 	</intrinsic>
+	<intrinsic name="_cvtu32_mask8" tech="AVX-512">
+	<return etype="MASK" type="__mmask8" varname="k" />
+	<parameter etype="UI8" type="unsigned int" varname="a" />
+	<description>Convert integer value "a" into an 8-bit mask, and store the result in "k".</description>
+	<operation>
+k := a[7:0]
+	</operation>
+	<instruction form="k, r32" name="KMOVB" xed="KMOVB_MASKmskw_GPR32u32_AVX512" />
+	<CPUID>AVX512DQ</CPUID>
+	<header>immintrin.h</header>
+	<category>Mask</category>
+	</intrinsic>
 	<intrinsic name="_mm512_i64gather_pd" tech="AVX-512">
 	<return etype="FP64" type="__m512d" varname="dst" />
 	<parameter etype="SI64" type="__m512i" varname="vindex" />

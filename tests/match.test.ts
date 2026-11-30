@@ -1,10 +1,44 @@
 import { describe, expect, it } from 'vitest';
-import { byName, variants, variantUrl, tableUrl, selectedArchitectures } from '../src/data';
+import { byName, intrinsics, variants, variantUrl, tableUrl, selectedArchitectures } from '../src/data';
 import { matchInstruction } from '../src/match';
 import type { Intrinsic } from '../src/types';
 
 const descriptor = (name: string) => byName.get(name)![0];
 const match = (name: string) => { const i = descriptor(name); return matchInstruction(i, i.instructions[0]); };
+describe('AVX-512 mask-register instructions', () => {
+  const maskIntrinsics = intrinsics.filter(i => i.instructions.some(ins => ins.mnemonic.startsWith('K')));
+  it.each(maskIntrinsics.map(i => [i.name, i] as const))('%s selects its VEX form with exact XED identity', (_name, intrinsic) => {
+    for (const instruction of intrinsic.instructions) {
+      const result = matchInstruction(intrinsic, instruction);
+      expect(result.confidence).toBe('confirmed');
+      expect(result.best).toHaveLength(1);
+      expect(result.best[0].variant).toMatchObject({ iform: instruction.xed, encoding: 'VEX', mask: false, zero: false });
+    }
+  });
+  it.each([
+    ['_cvtu32_mask8', 'KMOVB_K_R32'], ['_cvtmask8_u32', 'KMOVB_R32_K'],
+    ['_load_mask8', 'KMOVB_K_M8'], ['_store_mask8', 'KMOVB_M8_K'],
+    ['_cvtu32_mask16', 'KMOVW_K_R32'], ['_cvtu32_mask32', 'KMOVD_K_R32'],
+    ['_cvtu64_mask64', 'KMOVQ_K_R64'], ['_ktest_mask8_u8', 'KTESTB_K_K'],
+  ])('%s retains the operand direction and encoding without a snapshot XED', (name, id) => {
+    const intrinsic = descriptor(name);
+    const result = matchInstruction(intrinsic, { ...intrinsic.instructions[0], xed: '' });
+    expect(result.confidence).toBe('inferred');
+    expect(result.best.map(c => c.variant.id)).toEqual([id]);
+  });
+  it('keeps APX KMOV and conflicting register widths distinct', () => {
+    const intrinsic = descriptor('_cvtu32_mask8');
+    const instruction = intrinsic.instructions[0];
+    const result = match('_cvtu32_mask8');
+    expect(variantUrl(result.best[0].variant, 'TGL')).toBe('https://uops.info/html-instr/KMOVB_K_R32.html#TGL');
+    expect(result.related.some(v => v.id === 'KMOVB_EVEX_K_R32')).toBe(true);
+    expect(matchInstruction(intrinsic, { ...instruction, form: 'k, r64' }).best).toHaveLength(0);
+    const apx = matchInstruction({ ...intrinsic, cpuid: ['APX_F'] }, { ...instruction, xed: instruction.xed.replace('_AVX512', '_APX') });
+    expect(apx.confidence).toBe('confirmed');
+    expect(apx.best.map(c => c.variant.id)).toEqual(['KMOVB_EVEX_K_R32']);
+  });
+});
+
 describe('semantic matching', () => {
   it.each([
     ['_mm_add_ps', 'ADDPS (XMM, XMM)'],
