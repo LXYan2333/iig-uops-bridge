@@ -1,4 +1,5 @@
 import { t } from './i18n';
+import { exactGuideOperands, inferredGuideOperands } from './guide-forms';
 import { byMnemonic } from './data';
 import type { Candidate, Instruction, Intrinsic, MatchResult, Variant } from './types';
 
@@ -60,6 +61,33 @@ function vectorWidth(ops: string[]): number {
 }
 
 export function matchInstruction(intrinsic: Intrinsic, instruction: Instruction): MatchResult {
+  // These Guide 3.6.9 records conflict with their signatures/operations.
+  // Verify the whole source form before substituting the compiler's instruction.
+  let correction: Instruction | undefined;
+  let notice = '';
+  if (intrinsic.name === '_xsaves64' && intrinsic.cpuid.includes('XSS') && instruction.mnemonic === 'XSAVEC64'
+      && instruction.xed === 'XSAVEC64_MEMmxsave' && instruction.form === 'm8') {
+    correction = { mnemonic: 'XSAVES64', form: 'm8', xed: 'XSAVES64_MEMmxsave' };
+    notice = t('Guide 将 _xsaves64 标为 XSAVEC64；其 XSS 操作对应 XSAVES64。');
+  }
+  if (intrinsic.name === '_senduipi' && intrinsic.params[0] === 'unsigned __int64' && instruction.mnemonic === 'SENDUIPI'
+      && instruction.xed === 'SENDUIPI_GPR32u32' && instruction.form === 'r32') {
+    correction = { mnemonic: 'SENDUIPI', form: 'r64', xed: 'SENDUIPI_GPR64u32' };
+    notice = t('Guide 标为 r32；_senduipi 的 64 位参数使用 SENDUIPI r64。');
+  }
+  const result = matchForm(intrinsic, correction ?? instruction);
+  if (correction) {
+    result.notes.unshift(notice);
+    for (const candidate of result.best) {
+      candidate.confidence = 'inferred';
+      candidate.reasons[0] = notice;
+    }
+    if (result.best.length === 1) result.confidence = 'inferred';
+  }
+  return result;
+}
+
+function matchForm(intrinsic: Intrinsic, instruction: Instruction): MatchResult {
   const form = instruction.form.toLowerCase();
   const ops = formOperands(form);
   const mnemonic = instruction.mnemonic.toUpperCase();
@@ -80,21 +108,29 @@ export function matchInstruction(intrinsic: Intrinsic, instruction: Instruction)
   // A rounding parameter can select MXCSR or embedded rounding. Preserve both possibilities.
   const variableRounding = /\{er\}|\{sae\}/.test(form);
   const sourceExact = all.filter(v => !!xed && v.iform === xed);
+  const aliasOps = exactGuideOperands(intrinsic.name, mnemonic, ops);
+  const inferredOps = !xed && inferredGuideOperands(intrinsic.name, mnemonic, ops);
+  // The intrinsic's CPUID may describe its types rather than the encoding
+  // (FP16 loads using MOVAPS, or a VAES intrinsic listing AVX512VL).
+  const encodingFromXed = /^(MOVAPS|MOVUPS|XORPS|VAES(?:DEC|ENC)(?:LAST)?)$/.test(mnemonic) && sourceExact.length > 0;
   let candidates: Candidate[] = [];
   for (const v of all) {
-    if (encoding && v.encoding !== encoding) continue;
+    const exact = sourceExact.includes(v);
+    if (encodingFromXed ? !exact : encoding && v.encoding !== encoding) continue;
     if (v.mask !== mask || v.zero !== zero) continue;
     if (!variableRounding && (v.rounding || v.sae)) continue;
     // Broadcast is only a primary match when explicitly described, never merely a memory alternative.
     if (v.broadcast !== /bcst|1to\d|broadcast/.test(form)) continue;
-    const exact = sourceExact.includes(v);
     const structural = compatible(ops, v.operands);
     // Gather's Intel vm32z text has a known index-width inconsistency. Its XED and VSIB register agree.
     const gatherExact = gatherScatter && exact && ops.length === v.operands.length && ops.every((o, index) =>
       o === v.operands[index] || (o.startsWith('VSIB_') && v.operands[index].startsWith('VSIB_')));
-    if (!structural && !gatherExact) continue;
+    const alternate = exact ? aliasOps : inferredOps;
+    const normalized = alternate && compatible(alternate, v.operands);
+    if (!structural && !gatherExact && !normalized) continue;
     const reasons = [exact ? (xed === instruction.xed ? t('XED 指令形式一致') : t('使用已核验的 VCVTQQ2PD XED 别名')) : t('助记符及操作数结构一致；XED 未确认'),
       `${v.encoding} · ${v.mask ? v.zero ? t('零掩码') : t('合并/必需掩码') : t('无掩码')} · ${v.rounding ? t('嵌入舍入') : v.sae ? 'SAE' : t('普通形式')}`];
+    if (normalized && !structural) reasons.push(t('按 Guide 与机器指令的操作数表示差异匹配。'));
     candidates.push({ variant: v, confidence: exact ? 'confirmed' : 'inferred', reasons });
   }
   if (candidates.some(c => c.confidence === 'confirmed')) candidates = candidates.filter(c => c.confidence === 'confirmed');
@@ -103,7 +139,7 @@ export function matchInstruction(intrinsic: Intrinsic, instruction: Instruction)
   if (instruction.mnemonic === 'VGATHERQPD' && /vm32z/.test(form) && sourceExact.length) {
     notes.push(t('Guide 原文 vm32z 与其 XED/64 位索引参数存在差异；这里依据已核验的 XED 对应到 VSIB_ZMM。'));
   }
-  if (gatherScatter && candidates.some(c => !compatible(ops, c.variant.operands))) {
+  if (gatherScatter && ops.some(op => op.startsWith('VSIB_')) && candidates.some(c => !compatible(ops, c.variant.operands))) {
     notes.push(t('Guide 的 VSIB 索引寄存器写法与 uops.info 不同；其余操作数和 XED 一致，此处按结构化 XED 匹配。'));
   }
   if (variableRounding) notes.push(t('具体 rounding/SAE 参数未知，请按实际参数选择普通或舍入变体。'));

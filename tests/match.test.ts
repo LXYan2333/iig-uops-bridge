@@ -147,3 +147,57 @@ describe('architecture selections', () => {
     expect(new URL(tableUrl('VCVTQQ2PD', [])).searchParams.has('cb_TGL')).toBe(false);
   });
 });
+
+describe('audited Guide operand spellings', () => {
+  it.each([
+    ['_mm256_cmpeq_epi8_mask', 'VPCMPB_K_YMM_YMM_I8'],
+    ['_mm256_mask_cmpeq_epi8_mask', 'VPCMPB_K_K_YMM_YMM_I8'],
+    ['_mm256_movm_epi8', 'VPMOVM2B_YMM_K'],
+    ['_mm256_mask_set1_epi8', 'VPBROADCASTB_YMM_K_R32'],
+    ['_mm256_maskz_expandloadu_epi32', 'VPEXPANDD_Z_YMM_K_M256'],
+    ['_mm256_aesenc_epi128', 'VAESENC_YMM_YMM_YMM'],
+    ['_mm_store_ph', 'MOVAPS_M128_XMM'],
+    ['_mm512_i32logather_pd', 'VGATHERDPD_ZMM_K_VSIB_YMM'],
+    ['_mm512_mask_compressstoreu_epi32', 'VPCOMPRESSD_M512_K_ZMM'],
+    ['_fxsave', 'FXSAVE_M4096'],
+    ['_umonitor', 'UMONITOR_R'],
+    ['_urdmsr', 'URDMSR_R64_R64'],
+  ])('%s confirms the explicit machine operands', (name, id) => {
+    const result = match(name);
+    expect(result.confidence).toBe('confirmed');
+    expect(result.best.map(c => c.variant.id)).toEqual([id]);
+  });
+
+  it.each([
+    ['_xsaves64', 'XSAVES64_M4608'], ['_senduipi', 'SENDUIPI_R64'],
+    ['_mm512_mask_cvtpd_pslo', 'VCVTPD2PS_YMM_K_ZMM'],
+    ['_mm512_cvtpslo_pd', 'VCVTPS2PD_ZMM_YMM'],
+  ])('%s labels source discrepancies and low-half conversions as inferred', (name, id) => {
+    const result = match(name);
+    expect(result.confidence).toBe('inferred');
+    expect(result.best.map(c => c.variant.id)).toEqual([id]);
+  });
+
+  it('preserves ambiguity when XED does not specify a displacement or addressing mode', () => {
+    for (const name of ['_xbegin', '_bnd_set_ptr_bounds']) {
+      const result = match(name);
+      expect(result.confidence).toBe('ambiguous');
+      expect(result.best.length).toBeGreaterThan(1);
+      expect(result.best.every(c => c.variant.iform === result.instruction.xed)).toBe(true);
+    }
+  });
+
+  it('requires matching XED and compatible widths for shorthand comparisons', () => {
+    const i = descriptor('_mm256_cmpeq_epi8_mask');
+    const ins = i.instructions[0];
+    expect(matchInstruction(i, { ...ins, xed: '' }).best).toEqual([]);
+    expect(matchInstruction(i, { ...ins, form: 'k, ymm, xmm' }).best).toEqual([]);
+    expect(matchInstruction({ ...i, name: '_mm256_cmp_epi8_mask' }, ins).best).toEqual([]);
+  });
+
+  it('keeps unavailable instruction forms unmatched', () => {
+    for (const name of ['_invpcid', '_rdpid_u32', '_enclv_u32', '_mm512_log2_ps', '_mm512_mask_log2_ps']) {
+      expect(match(name).best).toEqual([]);
+    }
+  });
+});

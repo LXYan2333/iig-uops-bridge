@@ -74,6 +74,7 @@ Examples covered by the matcher:
 | `_mm512_maskz_cvtepi64_pd` | `VCVTQQ2PD_Z (ZMM, K, ZMM)`, distinct from unmasked and merging-mask forms. |
 | `_mm512_i64gather_pd` | `VGATHERQPD (ZMM, K, VSIB_ZMM)`, with a notice explaining the discrepancy between the Guide's `vm32z` text and its XED / 64-bit index information. |
 | `_mm512_shrdi_epi64` | `VPSHRDQ (ZMM, ZMM, ZMM, I8)`, using the official table catalog when the XML omits its detail URL. |
+| `_mm256_cmpeq_epi8_mask` | The predicate supplies the immediate omitted by the Guide. The matching form is `VPCMPB (K, YMM, YMM, I8)`; the masked intrinsic selects the form with a second K operand. |
 | `_cvtu32_mask8` and K-register operations | `KMOVB (K, R32)` uses VEX despite requiring AVX-512. Mask moves, logic, shifts and tests are distinguished from EVEX vector masking and APX KMOV forms. |
 | AVX2 masked gather | Treat the vector mask register as a regular operand, not an EVEX K mask. |
 | Multiple FMA mappings | Group the possible instructions; the compiler and surrounding code determine the actual choice. |
